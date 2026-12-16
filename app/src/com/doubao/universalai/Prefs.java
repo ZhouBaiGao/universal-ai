@@ -21,6 +21,18 @@ public class Prefs {
     public String visionKey() { return sp.getString("vision_key", ""); }
     public String visionModel() { return sp.getString("vision_model", ""); }
 
+    // 云端语音识别（留空则复用主接口与密钥）
+    public String asrBase() { return sp.getString("asr_base", "https://api.siliconflow.cn/v1"); }
+    public String asrKey() { return sp.getString("asr_key", ""); }
+    public String asrModel() { return sp.getString("asr_model", "FunAudioLLM/SenseVoiceSmall"); }
+
+    public void saveAsr(String base, String key, String model) {
+        sp.edit().putString("asr_base", base)
+                .putString("asr_key", key)
+                .putString("asr_model", model)
+                .apply();
+    }
+
     public void save(String base, String key, String chatModel, String imageModel, boolean stream) {
         sp.edit().putString("base_url", base)
                 .putString("api_key", key)

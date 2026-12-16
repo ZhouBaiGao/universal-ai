@@ -23,6 +23,7 @@ public class SettingsActivity extends Activity {
 
     private EditText eBase, eKey, eChat, eImage, ePlugName, ePlugPrompt;
     private EditText eVBase, eVKey, eVModel;
+    private EditText eSBase, eSKey, eSModel;
     private CheckBox cbStream;
     private LinearLayout pluginList;
 
@@ -62,6 +63,14 @@ public class SettingsActivity extends Activity {
         eVKey = field(root, "看图密钥", prefs.visionKey(), "可留空，留空就用上面的密钥");
         eVModel = field(root, "看图模型名", prefs.visionModel(), "例：THUDM/GLM-4.1V-9B-Thinking");
 
+        root.addView(h1("语音识别（云端，替掉手机自带的那个）"));
+        root.addView(hint("手机自带的语音识别在不少机型上不可用，这里接云端：默认硅基流动 SenseVoice（免费，中文准）。\n"
+                + "密钥留空就用上面的主密钥，所以主接口若已是硅基流动，这里什么都不用填。\n"
+                + "录一段话上传识别，最长 50MB / 1 小时。"));
+        eSBase = field(root, "语音识别接口", prefs.asrBase(), "例：https://api.siliconflow.cn/v1");
+        eSKey = field(root, "语音识别密钥", prefs.asrKey(), "留空则复用上面的密钥");
+        eSModel = field(root, "语音识别模型", prefs.asrModel(), "例：FunAudioLLM/SenseVoiceSmall");
+
         TextView save = button("保存设置", Ui.PRIMARY);
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -73,6 +82,9 @@ public class SettingsActivity extends Activity {
                 prefs.saveVision(eVBase.getText().toString().trim(),
                         eVKey.getText().toString().trim(),
                         eVModel.getText().toString().trim());
+                prefs.saveAsr(eSBase.getText().toString().trim(),
+                        eSKey.getText().toString().trim(),
+                        eSModel.getText().toString().trim());
                 Toast.makeText(SettingsActivity.this, "已保存", Toast.LENGTH_SHORT).show();
             }
         });
@@ -87,6 +99,8 @@ public class SettingsActivity extends Activity {
                         "Qwen/Qwen3-8B", "Kolors"},
                 {"硅基流动·看图（免费视觉）", "https://api.siliconflow.cn/v1",
                         "THUDM/GLM-4.1V-9B-Thinking", ""},
+                {"硅基流动·语音识别（免费）", "https://api.siliconflow.cn/v1",
+                        "FunAudioLLM/SenseVoiceSmall", ""},
                 {"DeepSeek（自费，便宜）", "https://api.deepseek.com/v1",
                         "deepseek-chat", ""},
                 {"魔搭 ModelScope（每日额度）", "https://api-inference.modelscope.cn/v1",
@@ -97,7 +111,12 @@ public class SettingsActivity extends Activity {
             pbtn.setTextSize(14);
             pbtn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    if (p[0].contains("看图")) {
+                    if (p[0].contains("语音识别")) {
+                        if (eSBase != null) {
+                            eSBase.setText(p[1]);
+                            eSModel.setText(p[2]);
+                        }
+                    } else if (p[0].contains("看图")) {
                         if (eVBase != null) {
                             eVBase.setText(p[1]);
                             eVModel.setText(p[2]);

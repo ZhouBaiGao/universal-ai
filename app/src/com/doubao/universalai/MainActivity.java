@@ -12,6 +12,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.media.MediaRecorder;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -89,6 +90,10 @@ public class MainActivity extends Activity {
     private String pendingFileText = null;
     private String pendingFileName = null;
     private Uri cameraOutputUri = null;
+
+    private MediaRecorder recorder;      // 云端语音识别用
+    private boolean recording = false;
+    private java.io.File recFile = null;
 
     private SpeechRecognizer recognizer;
     private boolean listening = false;
@@ -460,7 +465,100 @@ public class MainActivity extends Activity {
         startVoice();
     }
 
+    private String asrKey() {
+        String k = prefs.asrKey().trim();
+        return k.isEmpty() ? prefs.apiKey().trim() : k;
+    }
+
+    private String asrBase() {
+        String b = prefs.asrBase().trim();
+        if (b.isEmpty() || (prefs.asrKey().trim().isEmpty() && !prefs.apiKey().trim().isEmpty())) {
+            return prefs.baseUrl();
+        }
+        return b;
+    }
+
     private void startVoice() {
+        if (recording) { stopRecordAndSend(); return; }
+        if (!asrKey().isEmpty()) { beginRecord(); return; }
+        startSystemVoice();
+    }
+
+    private void beginRecord() {
+        try {
+            recFile = new java.io.File(getCacheDir(), "voice_" + System.currentTimeMillis() + ".m4a");
+            recorder = new MediaRecorder();
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+            recorder.setAudioSamplingRate(16000);
+            recorder.setAudioChannels(1);
+            recorder.setAudioEncodingBitRate(32000);
+            recorder.setOutputFile(recFile.getAbsolutePath());
+            recorder.prepare();
+            recorder.start();
+            recording = true;
+            setVoiceState(true, "录音中…点结束");
+        } catch (Exception e) {
+            releaseRecorder();
+            Toast.makeText(this, "录音启动失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void stopRecordAndSend() {
+        if (recorder == null) { recording = false; return; }
+        try { recorder.stop(); } catch (Exception ignore) { }
+        releaseRecorder();
+        recording = false;
+        setVoiceState(false, "🎤 语音");
+        if (recFile == null || !recFile.exists() || recFile.length() < 800) {
+            Toast.makeText(this, "太短了，没录到声音", Toast.LENGTH_SHORT).show();
+            if (voiceLoop) ui.postDelayed(new Runnable() { @Override public void run() {
+                if (voiceLoop) startVoice();
+            }}, 600);
+            return;
+        }
+        setVoiceState(true, "识别中…");
+        byte[] data;
+        try {
+            java.io.FileInputStream in = new java.io.FileInputStream(recFile);
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
+            data = bo.toByteArray();
+        } catch (Exception e) {
+            Toast.makeText(this, "读录音失败：" + e.getMessage(), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        api.transcribe(asrBase(), asrKey(), prefs.asrModel(), data, "voice.m4a",
+                new ApiClient.TextCallback() {
+                    @Override public void onText(final String text) {
+                        ui.post(new Runnable() { @Override public void run() {
+                            setVoiceState(false, "🎤 语音");
+                            input.setText(text);
+                            input.setSelection(input.getText().length());
+                            send();
+                        }});
+                    }
+                    @Override public void onError(final String msg) {
+                        ui.post(new Runnable() { @Override public void run() {
+                            setVoiceState(false, "🎤 语音");
+                            Toast.makeText(MainActivity.this, "语音识别失败：" + msg, Toast.LENGTH_LONG).show();
+                        }});
+                    }
+                });
+    }
+
+    private void releaseRecorder() {
+        if (recorder != null) {
+            try { recorder.release(); } catch (Exception ignore) { }
+            recorder = null;
+        }
+    }
+
+    private void startSystemVoice() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             Toast.makeText(this, "这台手机没有语音识别服务", Toast.LENGTH_LONG).show();
             return;
@@ -521,6 +619,7 @@ public class MainActivity extends Activity {
     }
 
     private void stopVoice() {
+        if (recording) { stopRecordAndSend(); return; }
         if (recognizer != null) {
             try { recognizer.stopListening(); } catch (Exception ignore) { }
         }
@@ -1155,6 +1254,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        releaseRecorder();
         if (recognizer != null) {
             try { recognizer.destroy(); } catch (Exception ignore) { }
         }

@@ -26,6 +26,11 @@ public class ApiClient {
         void onError(String message);
     }
 
+    public interface TextCallback {
+        void onText(String text);
+        void onError(String message);
+    }
+
     public interface ImageCallback {
         void onImage(byte[] bytes);
         void onError(String message);
@@ -238,6 +243,63 @@ public class ApiClient {
                     cb.onError("返回里既没有 b64_json 也没有 url");
                 } catch (Exception e) {
                     cb.onError(e.getClass().getSimpleName() + ": " + e.getMessage());
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+            }
+        }).start();
+    }
+
+
+    /** 语音转文字：POST /audio/transcriptions（multipart，OpenAI 兼容） */
+    public void transcribe(final String baseUrl, final String key, final String model,
+                           final byte[] audio, final String fileName,
+                           final TextCallback cb) {
+        cancelled = false;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                HttpURLConnection c = null;
+                try {
+                    String url = endpoint(baseUrl, "/audio/transcriptions");
+                    String boundary = "----uai" + System.currentTimeMillis();
+                    c = open(url, key, 15000, 120000);
+                    c.setRequestMethod("POST");
+                    c.setDoOutput(true);
+                    c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+                    OutputStream os = c.getOutputStream();
+                    String head1 = "--" + boundary + "\r\n"
+                            + "Content-Disposition: form-data; name=\"model\"\r\n\r\n"
+                            + model + "\r\n";
+                    os.write(head1.getBytes("UTF-8"));
+                    String head2 = "--" + boundary + "\r\n"
+                            + "Content-Disposition: form-data; name=\"file\"; filename=\"" + fileName + "\"\r\n"
+                            + "Content-Type: audio/mp4\r\n\r\n";
+                    os.write(head2.getBytes("UTF-8"));
+                    os.write(audio);
+                    os.write(("\r\n--" + boundary + "--\r\n").getBytes("UTF-8"));
+                    os.flush();
+                    os.close();
+
+                    int code = c.getResponseCode();
+                    InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                    final String body = readAll(is);
+                    if (code >= 400) {
+                        cb.onError("HTTP " + code + " " + shortErr(body));
+                        return;
+                    }
+                    String text = "";
+                    try {
+                        text = new JSONObject(body).optString("text", "");
+                    } catch (Exception e) {
+                        text = body;
+                    }
+                    if (text == null || text.trim().isEmpty()) {
+                        cb.onError("没识别到内容");
+                    } else {
+                        cb.onText(text.trim());
+                    }
+                } catch (Exception e) {
+                    cb.onError("" + e.getMessage());
                 } finally {
                     if (c != null) c.disconnect();
                 }
