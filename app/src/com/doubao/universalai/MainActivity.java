@@ -62,6 +62,9 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ApiClient api = new ApiClient();
     private KnowledgeStore kb;
+    private SessionStore sessions;
+    private String sessionId = null;
+    private final List<String[]> transcript = new ArrayList<>();
     private String lastAnswer = "";
 
     private Prefs prefs;
@@ -102,6 +105,8 @@ public class MainActivity extends Activity {
         prefs = new Prefs(this);
         plugins = new PluginStore(this);
         kb = new KnowledgeStore(this);
+        sessions = new SessionStore(this);
+        sessionId = sessions.newId();
         loadModes();
         initTts();
         setContentView(buildUi());
@@ -194,10 +199,15 @@ public class MainActivity extends Activity {
         });
         bar.addView(ttsBtn);
 
+        bar.addView(iconButton("会话", new View.OnClickListener() {
+            @Override public void onClick(View v) { showSessions(); }
+        }));
         bar.addView(iconButton("清空", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 history.clear();
+                transcript.clear();
                 chatList.removeAllViews();
+                sessions.save(sessionId, "（已清空）", transcript);
                 addSystemHint("已清空对话。");
             }
         }));
@@ -743,6 +753,8 @@ public class MainActivity extends Activity {
         }
 
         history.add(new String[]{"user", q, img});
+        transcript.add(new String[]{"user", shown, null});
+        saveSession();
         trimHistory();
 
         setBusy(true);
@@ -774,6 +786,8 @@ public class MainActivity extends Activity {
                                     bubble.setText("（没有返回内容，检查模型名或接口地址）");
                                 } else {
                                     history.add(new String[]{"assistant", out, null});
+                                    transcript.add(new String[]{"assistant", out, null});
+                                    saveSession();
                                     lastAnswer = out;
                                     speak(out);
                                 }
@@ -791,6 +805,98 @@ public class MainActivity extends Activity {
                         });
                     }
                 });
+    }
+
+    // ---------------- 会话 ----------------
+
+    private void saveSession() {
+        if (sessionId == null) sessionId = sessions.newId();
+        String title = "新对话";
+        for (String[] m : transcript) {
+            if ("user".equals(m[0]) && m[1] != null && !m[1].trim().isEmpty()) {
+                title = m[1].trim().replace("\n", " ");
+                if (title.length() > 14) title = title.substring(0, 14) + "…";
+                break;
+            }
+        }
+        sessions.save(sessionId, title, transcript);
+    }
+
+    private void newSession() {
+        sessionId = sessions.newId();
+        transcript.clear();
+        history.clear();
+        lastAnswer = "";
+        chatList.removeAllViews();
+        addSystemHint("新对话。");
+    }
+
+    private void showSessions() {
+        final List<String[]> list = sessions.list();
+        final String[] items = new String[list.size() + 1];
+        items[0] = "＋ 新对话";
+        for (int i = 0; i < list.size(); i++) {
+            items[i + 1] = list.get(i)[1] + "   " + list.get(i)[2];
+        }
+        final android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this)
+                .setTitle("对话记录（长按可删）")
+                .setItems(items, new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int which) {
+                        if (which == 0) {
+                            newSession();
+                        } else {
+                            switchSession(list.get(which - 1)[0]);
+                        }
+                    }
+                })
+                .setNegativeButton("关闭", null)
+                .create();
+        dlg.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
+            @Override public void onShow(android.content.DialogInterface d) {
+                android.widget.ListView lv = dlg.getListView();
+                if (lv == null) return;
+                lv.setOnItemLongClickListener(new android.widget.AdapterView.OnItemLongClickListener() {
+                    @Override public boolean onItemLongClick(android.widget.AdapterView<?> parent,
+                                                            View view, final int position, long id) {
+                        if (position == 0) return true;
+                        final String sid = list.get(position - 1)[0];
+                        new android.app.AlertDialog.Builder(MainActivity.this)
+                                .setTitle("删除这条对话？")
+                                .setMessage(list.get(position - 1)[1])
+                                .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
+                                    @Override public void onClick(android.content.DialogInterface dd, int w) {
+                                        sessions.remove(sid);
+                                        if (sid.equals(sessionId)) newSession();
+                                        dlg.dismiss();
+                                        showSessions();
+                                    }
+                                })
+                                .setNegativeButton("取消", null)
+                                .show();
+                        return true;
+                    }
+                });
+            }
+        });
+        dlg.show();
+    }
+
+    private void switchSession(String id) {
+        List<String[]> msgs = sessions.load(id);
+        sessionId = id;
+        transcript.clear();
+        transcript.addAll(msgs);
+        history.clear();
+        lastAnswer = "";
+        chatList.removeAllViews();
+        for (String[] m : msgs) {
+            boolean user = "user".equals(m[0]);
+            addBubble(user, m[1] == null ? "" : m[1]);
+            history.add(new String[]{m[0], m[1], null});
+            if (!user) lastAnswer = m[1];
+        }
+        trimHistory();
+        addSystemHint("已切换到这条对话。");
     }
 
     private String currentAppName = "万能AI应用";
