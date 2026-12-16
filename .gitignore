@@ -1,0 +1,9 @@
+build/
+out/
+sdk/
+jdk/
+*.apk
+*.keystore
+keystore.jks
+.local/
+.DS_Store
