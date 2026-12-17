@@ -199,6 +199,61 @@ public class ApiClient {
     }
 
     /** 文生图：返回图片字节（URL 或 b64 都支持） */
+    /** 免密钥看图：OCR.space 公共演示 key，抽出图里的文字（中英文） */
+    public void ocr(final byte[] img, final TextCallback cb) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                HttpURLConnection c = null;
+                try {
+                    String boundary = "----ocr" + System.currentTimeMillis();
+                    c = (HttpURLConnection) new URL("https://api.ocr.space/parse/image").openConnection();
+                    c.setConnectTimeout(20000);
+                    c.setReadTimeout(120000);
+                    c.setRequestMethod("POST");
+                    c.setDoOutput(true);
+                    c.setRequestProperty("apikey", "helloworld");
+                    c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+                    OutputStream os = c.getOutputStream();
+                    os.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\nchs\r\n")
+                            .getBytes("UTF-8"));
+                    os.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"OCREngine\"\r\n\r\n2\r\n")
+                            .getBytes("UTF-8"));
+                    os.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"scale\"\r\n\r\ntrue\r\n")
+                            .getBytes("UTF-8"));
+                    os.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"image.png\"\r\n"
+                            + "Content-Type: image/png\r\n\r\n").getBytes("UTF-8"));
+                    os.write(img);
+                    os.write(("\r\n--" + boundary + "--\r\n").getBytes("UTF-8"));
+                    os.flush();
+                    os.close();
+
+                    int code = c.getResponseCode();
+                    String body = readAll(code >= 400 ? c.getErrorStream() : c.getInputStream());
+                    if (code >= 400) { cb.onError("HTTP " + code); return; }
+                    JSONObject root = new JSONObject(body);
+                    if (root.optBoolean("IsErroredOnProcessing", false)) {
+                        cb.onError(root.optString("ErrorMessage", "识别失败"));
+                        return;
+                    }
+                    JSONArray arr = root.optJSONArray("ParsedResults");
+                    StringBuilder sb = new StringBuilder();
+                    if (arr != null) {
+                        for (int i = 0; i < arr.length(); i++) {
+                            sb.append(arr.getJSONObject(i).optString("ParsedText", ""));
+                        }
+                    }
+                    String text = sb.toString().trim();
+                    if (text.isEmpty()) cb.onError("图里没找到文字");
+                    else cb.onText(text);
+                } catch (Exception e) {
+                    cb.onError("" + e.getMessage());
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+            }
+        }).start();
+    }
+
     /** 免密钥文生图：image.pollinations.ai 直接 GET 出图 */
     public void keylessImage(final String prompt, final int w, final int h, final ImageCallback cb) {
         cancelled = false;

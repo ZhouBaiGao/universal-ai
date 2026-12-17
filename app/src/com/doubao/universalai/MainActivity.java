@@ -755,6 +755,29 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "读不出这张图", Toast.LENGTH_LONG).show();
                 return;
             }
+            if (keyless() && prefs.visionModel().trim().isEmpty()) {
+                // 免密钥档没有视觉模型：先抽图里的文字，再交给大模型读
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                Bitmap.createScaledBitmap(bmp, Math.min(1400, bmp.getWidth()),
+                        Math.max(1, bmp.getHeight() * Math.min(1400, bmp.getWidth()) / bmp.getWidth()), true)
+                        .compress(Bitmap.CompressFormat.PNG, 100, bo);
+                setAttachment("图片（正在识别文字…）", null, null, null);
+                api.ocr(bo.toByteArray(), new ApiClient.TextCallback() {
+                    @Override public void onText(final String text) {
+                        ui.post(new Runnable() { @Override public void run() {
+                            setAttachment("图片中的文字（免密钥模式只看文字）", null, text, "图片文字");
+                        }});
+                    }
+                    @Override public void onError(final String msg) {
+                        ui.post(new Runnable() { @Override public void run() {
+                            clearAttachment();
+                            Toast.makeText(MainActivity.this,
+                                    "这张图没识出文字：" + msg + "\n免密钥档不认画面，只能认字", Toast.LENGTH_LONG).show();
+                        }});
+                    }
+                });
+                return;
+            }
             String b64 = toJpegBase64(bmp);
             setAttachment("图片 " + bmp.getWidth() + "×" + bmp.getHeight()
                     + "，约 " + (b64.length() * 3 / 4 / 1024) + " KB", b64, null, null);
