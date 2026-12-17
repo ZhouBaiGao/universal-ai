@@ -935,7 +935,15 @@ public class MainActivity extends Activity {
         final StringBuilder acc = new StringBuilder();
 
         String useBase = prefs.baseUrl(), useKey = prefs.apiKey(), useModel = prefs.chatModel();
-        if (useModel == null || useModel.trim().isEmpty()) useModel = "openai";
+        if (useModel == null || useModel.trim().isEmpty()) useModel = "openai-fast";
+        if (useBase.toLowerCase().contains("pollinations")) {
+            String m = useModel.trim().toLowerCase();
+            // 匿名档只认 openai-fast；openai / gpt-oss 等别名服务端会报 Invalid model
+            if (m.equals("openai") || m.equals("gpt-oss") || m.equals("gpt-oss-20b")
+                    || m.equals("ovh-reasoning") || m.isEmpty()) {
+                useModel = "openai-fast";
+            }
+        }
         if (hasImage && !prefs.visionModel().trim().isEmpty()) {
             useModel = prefs.visionModel().trim();
             if (!prefs.visionBase().trim().isEmpty()) useBase = prefs.visionBase().trim();
@@ -973,7 +981,15 @@ public class MainActivity extends Activity {
                     @Override public void onError(final String msg) {
                         ui.post(new Runnable() {
                             @Override public void run() {
-                                bubble.setText("出错了：" + msg);
+                                String friendly = msg;
+                                if (msg != null && msg.contains("FREE_LIMIT")) {
+                                    friendly = "免费额度用完了（按 IP 限流）。\n"
+                                            + "等几分钟再发，或换个网络（切流量/WiFi）就行。\n\n原始信息：\n" + msg;
+                                } else if (msg != null && msg.contains("Invalid model")) {
+                                    friendly = "模型名不对。免密钥档只认 openai-fast，"
+                                            + "去设置点「免密钥直连」或者把模型名改成 openai-fast。\n\n" + msg;
+                                }
+                                bubble.setText("出错了：" + friendly);
                                 bubble.setTextColor(0xFFD14343);
                                 setBusy(false);
                             }
@@ -1080,7 +1096,7 @@ public class MainActivity extends Activity {
         String base = prefs.baseUrl().trim();
         if (!key.isEmpty()) return;
         if (base.toLowerCase().contains("pollinations")) return;
-        prefs.save("https://text.pollinations.ai", "", "openai",
+        prefs.save("https://text.pollinations.ai", "", "openai-fast",
                 prefs.imageModel().trim().isEmpty() ? "flux" : prefs.imageModel(), false);
     }
 

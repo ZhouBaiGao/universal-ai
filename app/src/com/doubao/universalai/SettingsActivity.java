@@ -96,7 +96,7 @@ public class SettingsActivity extends Activity {
                 + "缺点是高峰期会被限流（提示 503 就等 10 秒重试），看图/语音仍需要别的渠道。"));
         String[][] presets = {
                 {"免密钥直连（不用注册、不实名）", "https://text.pollinations.ai",
-                        "openai", "flux"},
+                        "openai-fast", "flux"},
                 {"智谱 GLM-4.7-Flash（免费）", "https://open.bigmodel.cn/api/paas/v4",
                         "glm-4.7-flash", "cogview-3-flash"},
                 {"硅基流动（免费模型）", "https://api.siliconflow.cn/v1",
