@@ -45,6 +45,8 @@ public class ApiClient {
         if (b.isEmpty()) b = "https://api.openai.com/v1";
         while (b.endsWith("/")) b = b.substring(0, b.length() - 1);
         if (b.endsWith("/chat/completions") || b.endsWith("/images/generations")) return b;
+        if (b.endsWith("/openai")) return b;                      // pollinations 免密钥端
+        if (b.contains("pollinations")) return b + "/openai";      // 只填域名时补全
         if (b.matches(".*/v[0-9]+$")) return b + path;   // 智谱 /v4、OpenAI /v1 都走这里
         return b + "/v1" + path;
     }
@@ -197,6 +199,40 @@ public class ApiClient {
     }
 
     /** 文生图：返回图片字节（URL 或 b64 都支持） */
+    /** 免密钥文生图：image.pollinations.ai 直接 GET 出图 */
+    public void keylessImage(final String prompt, final int w, final int h, final ImageCallback cb) {
+        cancelled = false;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                HttpURLConnection c = null;
+                try {
+                    String p = java.net.URLEncoder.encode(prompt, "UTF-8");
+                    String url = "https://image.pollinations.ai/prompt/" + p
+                            + "?width=" + w + "&height=" + h + "&nologo=true&model=flux";
+                    c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setConnectTimeout(20000);
+                    c.setReadTimeout(180000);
+                    int code = c.getResponseCode();
+                    if (code >= 400) { cb.onError("HTTP " + code); return; }
+                    cb.onImage(readBytes(c.getInputStream()));
+                } catch (Exception e) {
+                    cb.onError("" + e.getMessage());
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+            }
+        }).start();
+    }
+
+    private static byte[] readBytes(InputStream is) throws IOException {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+        is.close();
+        return bo.toByteArray();
+    }
+
     public void image(final String baseUrl, final String key, final String model,
                       final String prompt, final String size, final ImageCallback cb) {
         cancelled = false;

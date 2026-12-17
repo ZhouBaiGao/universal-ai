@@ -91,8 +91,12 @@ public class SettingsActivity extends Activity {
         root.addView(save);
 
         root.addView(h1("一键填常用服务商"));
-        root.addView(hint("点一下自动填地址和模型名，再自己补 API 密钥即可。"));
+        root.addView(hint("点一下自动填地址和模型名，再自己补 API 密钥即可。\n"
+                + "最上面那条「免密钥直连」不用注册、不实名、不填密钥，聊天和出图都能用；"
+                + "缺点是高峰期会被限流（提示 503 就等 10 秒重试），看图/语音仍需要别的渠道。"));
         String[][] presets = {
+                {"免密钥直连（不用注册、不实名）", "https://text.pollinations.ai",
+                        "openai", "flux"},
                 {"智谱 GLM-4.7-Flash（免费）", "https://open.bigmodel.cn/api/paas/v4",
                         "glm-4.7-flash", "cogview-3-flash"},
                 {"硅基流动（免费模型）", "https://api.siliconflow.cn/v1",
@@ -125,6 +129,11 @@ public class SettingsActivity extends Activity {
                         eBase.setText(p[1]);
                         eChat.setText(p[2]);
                         if (!p[3].isEmpty()) eImage.setText(p[3]);
+                        if (p[1].contains("pollinations")) {
+                            eKey.setText("");
+                            Toast.makeText(SettingsActivity.this,
+                                    "免密钥模式：密钥留空，直接点保存即可", Toast.LENGTH_LONG).show();
+                        }
                     }
                     Toast.makeText(SettingsActivity.this,
                             "已填入 " + p[0] + "，别忘了填密钥再点保存", Toast.LENGTH_LONG).show();

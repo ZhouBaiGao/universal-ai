@@ -115,7 +115,7 @@ public class MainActivity extends Activity {
         loadModes();
         initTts();
         setContentView(buildUi());
-        if (prefs.apiKey().trim().isEmpty()) {
+        if (prefs.apiKey().trim().isEmpty() && !keyless()) {
             ui.postDelayed(new Runnable() {
                 @Override public void run() {
                     startActivity(new Intent(MainActivity.this, SettingsActivity.class));
@@ -827,7 +827,7 @@ public class MainActivity extends Activity {
         }
         final boolean hasImage = pendingImage != null;
         if (q.isEmpty() && !hasImage) return;
-        if (prefs.apiKey().trim().isEmpty()) {
+        if (prefs.apiKey().trim().isEmpty() && !keyless()) {
             Toast.makeText(this, "先填 API 密钥", Toast.LENGTH_SHORT).show();
             startActivity(new Intent(this, SettingsActivity.class));
             return;
@@ -866,8 +866,9 @@ public class MainActivity extends Activity {
             if (!prefs.visionBase().trim().isEmpty()) useBase = prefs.visionBase().trim();
             if (!prefs.visionKey().trim().isEmpty()) useKey = prefs.visionKey().trim();
         }
+        boolean useStream = !useBase.toLowerCase().contains("pollinations") && prefs.stream();
         api.chat(useBase, useKey, useModel, snapshot(q),
-                0.7, prefs.stream(), new ApiClient.ChatCallback() {
+                0.7, useStream, new ApiClient.ChatCallback() {
                     @Override public void onDelta(final String text) {
                         ui.post(new Runnable() {
                             @Override public void run() {
@@ -996,6 +997,11 @@ public class MainActivity extends Activity {
         }
         trimHistory();
         addSystemHint("已切换到这条对话。");
+    }
+
+    private boolean keyless() {
+        String b = prefs.baseUrl().toLowerCase();
+        return b.contains("pollinations");
     }
 
     private String currentAppName = "万能AI应用";
@@ -1182,36 +1188,44 @@ public class MainActivity extends Activity {
         return f.getAbsolutePath();
     }
 
+    private ApiClient.ImageCallback imageCallback(final LinearLayout holder) {
+        return new ApiClient.ImageCallback() {
+            @Override public void onImage(final byte[] bytes) {
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        chatList.removeView(holder);
+                        Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                        chatList.addView(Ui.bitmapBubble(MainActivity.this, bmp));
+                        scrollBottom();
+                        setBusy(false);
+                    }
+                });
+            }
+            @Override public void onError(final String msg) {
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        chatList.removeView(holder);
+                        addBubble(false, "出图失败：" + msg
+                                + "\n（免密钥模式偶尔会被限流，等 10 秒再点一次；或在设置里填自己的接口）");
+                        setBusy(false);
+                    }
+                });
+            }
+        };
+    }
+
     private void generateImage(String prompt) {
         setBusy(true);
         final LinearLayout holder = Ui.bubble(this, false, "正在出图，通常 10～60 秒…");
         chatList.addView(holder);
         scrollBottom();
 
+        if (keyless()) {
+            api.keylessImage(prompt, 1024, 1024, imageCallback(holder));
+            return;
+        }
         api.image(prefs.baseUrl(), prefs.apiKey(), prefs.imageModel(), prompt, "1024x1024",
-                new ApiClient.ImageCallback() {
-                    @Override public void onImage(final byte[] bytes) {
-                        ui.post(new Runnable() {
-                            @Override public void run() {
-                                chatList.removeView(holder);
-                                Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                                chatList.addView(Ui.bitmapBubble(MainActivity.this, bmp));
-                                scrollBottom();
-                                setBusy(false);
-                            }
-                        });
-                    }
-                    @Override public void onError(final String msg) {
-                        ui.post(new Runnable() {
-                            @Override public void run() {
-                                chatList.removeView(holder);
-                                addBubble(false, "出图失败：" + msg
-                                        + "\n（需要接口支持 /images/generations，模型名在设置里单独填）");
-                                setBusy(false);
-                            }
-                        });
-                    }
-                });
+                imageCallback(holder));
     }
 
     private TextView appendStreamingBubble() {
