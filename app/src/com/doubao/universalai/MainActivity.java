@@ -1315,7 +1315,7 @@ public class MainActivity extends Activity {
 
     private TextView appendStreamingBubble() {
         LinearLayout row = Ui.bubble(this, false, "…");
-        TextView t = (TextView) ((LinearLayout) row.getChildAt(0)).getChildAt(0);
+        TextView t = (TextView) row.getChildAt(0);   // Ui.bubble 直接放的是 TextView
         chatList.addView(row);
         scrollBottom();
         return t;
