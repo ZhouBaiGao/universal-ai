@@ -104,9 +104,47 @@ public class MainActivity extends Activity {
     private boolean voiceLoop = false;        // 语音对话模式：听→答→读→再听
     private boolean speaking = false;
 
+    private static final String CRASH_FILE = "last_crash.txt";
+
+    private void installCrashHandler() {
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override public void uncaughtException(Thread t, Throwable e) {
+                try {
+                    java.io.StringWriter sw = new java.io.StringWriter();
+                    e.printStackTrace(new java.io.PrintWriter(sw));
+                    java.io.FileOutputStream fos = openFileOutput(CRASH_FILE, MODE_PRIVATE);
+                    fos.write((e.toString() + "\n\n" + sw.toString()).getBytes("UTF-8"));
+                    fos.close();
+                } catch (Throwable ignore) { }
+                if (prev != null) prev.uncaughtException(t, e);
+            }
+        });
+    }
+
+    private void showLastCrash() {
+        try {
+            java.io.FileInputStream in = openFileInput(CRASH_FILE);
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
+            final String txt = new String(bo.toByteArray(), "UTF-8");
+            deleteFile(CRASH_FILE);
+            if (txt.isEmpty()) return;
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("上次闪退的原因")
+                    .setMessage(txt.length() > 1500 ? txt.substring(0, 1500) : txt)
+                    .setPositiveButton("知道了", null)
+                    .show();
+        } catch (Exception ignore) { }
+    }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        installCrashHandler();
         prefs = new Prefs(this);
         plugins = new PluginStore(this);
         kb = new KnowledgeStore(this);
@@ -115,6 +153,8 @@ public class MainActivity extends Activity {
         loadModes();
         initTts();
         setContentView(buildUi());
+        showLastCrash();
+        autoHealConfig();
         if (prefs.apiKey().trim().isEmpty() && !keyless()) {
             ui.postDelayed(new Runnable() {
                 @Override public void run() {
@@ -840,6 +880,15 @@ public class MainActivity extends Activity {
     // ---------------- 发送 ----------------
 
     private void send() {
+        try {
+            sendInner();
+        } catch (Throwable t) {
+            setBusy(false);
+            addBubble(false, "发送出错：" + t);
+        }
+    }
+
+    private void sendInner() {
         if (tts != null && speaking) { tts.stop(); speaking = false; }
         String typed = input.getText().toString().trim();
         String q = typed;
@@ -850,6 +899,8 @@ public class MainActivity extends Activity {
         }
         final boolean hasImage = pendingImage != null;
         if (q.isEmpty() && !hasImage) return;
+        showLastCrash();
+        autoHealConfig();
         if (prefs.apiKey().trim().isEmpty() && !keyless()) {
             Toast.makeText(this, "先填 API 密钥", Toast.LENGTH_SHORT).show();
             startActivity(new Intent(this, SettingsActivity.class));
@@ -884,6 +935,7 @@ public class MainActivity extends Activity {
         final StringBuilder acc = new StringBuilder();
 
         String useBase = prefs.baseUrl(), useKey = prefs.apiKey(), useModel = prefs.chatModel();
+        if (useModel == null || useModel.trim().isEmpty()) useModel = "openai";
         if (hasImage && !prefs.visionModel().trim().isEmpty()) {
             useModel = prefs.visionModel().trim();
             if (!prefs.visionBase().trim().isEmpty()) useBase = prefs.visionBase().trim();
@@ -1020,6 +1072,16 @@ public class MainActivity extends Activity {
         }
         trimHistory();
         addSystemHint("已切换到这条对话。");
+    }
+
+    /** 没填密钥、接口也不是免密钥档时，自动切到免密钥直连，保证开箱能用 */
+    private void autoHealConfig() {
+        String key = prefs.apiKey().trim();
+        String base = prefs.baseUrl().trim();
+        if (!key.isEmpty()) return;
+        if (base.toLowerCase().contains("pollinations")) return;
+        prefs.save("https://text.pollinations.ai", "", "openai",
+                prefs.imageModel().trim().isEmpty() ? "flux" : prefs.imageModel(), false);
     }
 
     private boolean keyless() {
